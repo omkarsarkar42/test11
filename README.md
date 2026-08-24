@@ -4,37 +4,55 @@ This is my final GSoC 2026 update for the ArduPilot Log Analysis project.
 
 My midterm update covered the log extractor, flight-duration handling, data-quality validation, and the first subsystem quality models. Since then, the project moved from that foundation into real analysis modules, integrated fully into ArduPilot Methodic Configurator, using the vehicle configuration and configuration step information that already exists there.
 
-![Workflow|587x499](upload://jby8CHzPt9qwxqhR4oEI0iFFBw6.jpeg)
+![Workflow|587x499]()<img width="5705" height="4857" alt="Flight Controller Telemetry-2026-08-24-152213" src="https://github.com/user-attachments/assets/e6981bca-5879-4edd-aed0-e87f4836057f" />
 
 
-## Quality checks with Analysis
+
+### Quality checks with Analysis
 
 The quality layer determines whether a subsystem has enough usable data for analysis. Four subsystems now go beyond the quality check into analysis:
 
-* **Battery:** capacity usage, voltage extremes, power efficiency, failsafe threshold ordering, and validation of battery parameters against `vehicle_components`, including the distinction between manually set values and values later replaced by actual measurements. For example, `MOT_BAT_VOLT_MAX` is initially set as a first approximation based on the battery manufacturer's specifications. Later, in step 24, it is replaced by an actual measurement taken from the vehicle after a flight. The analysis therefore does not treat the difference as a configuration error or recommend reverting to the earlier theoretical value.
+1.  **Battery:** capacity usage, voltage extremes, power efficiency, failsafe threshold ordering, and validation of battery parameters against `vehicle_components`, including the distinction between manually set values and values later replaced by actual measurements. 
+Voltage is flagged if it spikes to 20% above `MOT_BAT_VOLT_MAX` or sags to 20% below `MOT_BAT_VOLT_MIN`, and capacity retention is flagged if consumption exceeds 100% of `BATT_CAPACITY`, since either points at a misconfigured value rather than the battery itself. For example, `MOT_BAT_VOLT_MAX` is initially set as a first approximation based on the battery manufacturer's specifications.
+ Later, in step 24, it is replaced by an actual measurement taken from the vehicle after a flight. The analysis therefore does not treat the difference as a configuration error or recommend reverting to the earlier theoretical value.
 
-* **ESC:** `MOT_SPIN_MIN` and `MOT_SPIN_ARM` margin, effective DShot rate, zero-RPM detection during armed periods, and per-output current imbalance. The current imbalance check has no fixed amp threshold. It sorts the per-output average currents and checks whether the largest gap is significantly larger than the others, allowing it to adapt to the vehicle.
+2. **ESC:** `MOT_SPIN_MIN` and `MOT_SPIN_ARM` margin, effective DShot rate, zero-RPM detection during armed periods, and per-output current imbalance. `MOT_SPIN_MIN` is required to be at least 0.03 above `MOT_SPIN_ARM`, and the effective DShot output rate, `SCHED_LOOP_RATE` times the `SERVO_DSHOT_RATE` multiplier, is flagged at or below 1000Hz. 
+The current imbalance check sorts the per-output average currents and checks whether the largest gap is significantly larger than the others, allowing it to adapt to the vehicle. 
+A distinction is a vehicle's ESCs as "functioning well" while also saying ESC telemetry needed reconfiguring, for a flight where ESC telemetry had simply never been logged at all. The vehicle's notch filter was set to track ESC telemetry RPM, so with no telemetry it could not track motor noise, and that noise reached the controller unfiltered.
 
-* **IMU:** temperature calibration state, the accelerometer and gyroscope calibration prerequisite, temperature range, and calibration coverage.
+3. **IMU:** temperature calibration state, the accelerometer and gyroscope calibration prerequisite, temperature range, and calibration coverage. A calibration spread below 10°C fails and is flagged as needing recalibration, a spread between 10°C and 25°C meets the minimum but is flagged as below the recommended range, and a coldest recorded point above 0°C is flagged with a recommendation to cool the flight controller down to around -10°C before starting.
+ One check specifically guards against a calibration that looks complete but is not trustworthy. `INS_TCALn_ENABLE` can report a calibrated state even when the underlying accelerometer and gyroscope calibration was never actually performed.
 
-* **Vibration:** vibration levels on all three axes, checked against thresholds from ArduPilot's guide on diagnosing common log problems, and accelerometer clipping.
+4. **Vibration:** A peak at or above 60 m/s/s is reported as a level where position or altitude hold problems are nearly always present, while a peak between 30 and 60 m/s/s is reported as a level that may cause those problems.
 
 The quality layer runs first for every subsystem and determines whether the corresponding analysis can be performed. The analysis models use the existing AMC configuration steps and vehicle component data for vehicle-specific information instead of maintaining a separate description of the vehicle.
 
+### Analysis to configuration
+
+The analysis is also connected back to the corresponding AMC configuration step. When a finding is associated with a configuration step, the frontend provides a **Go to step** button. Selecting it takes the user directly to the relevant step in the Methodic Configurator, where the associated parameters can be reviewed and changed.
+
+![image|690x370]<img width="1432" height="769" alt="Screenshot 2026-08-24 at 11 32 50 PM" src="https://github.com/user-attachments/assets/a17db90a-0fb0-4f13-a503-19bfc4ae1413" />
+
+
+
+
+This connects the analysis result to the existing AMC configuration workflow instead of only reporting a problem. The analysis identifies the condition, provides the relevant parameter and configuration-step information, and AMC provides the place where the user can act on it.
 
 ## Demonstration
 [grid]
-![Analysis Button|690x367](upload://wwBxXHBAJu9rG0ylX1mH46NZHzk.jpeg)
-![Hardware Report|690x366](upload://iY5sIJ8TJ9K3oYQYcSzu1lV3779.jpeg)
+![Analysis Button|690x367]()<img width="1437" height="765" alt="Screenshot 2026-08-25 at 12 13 54 AM" src="https://github.com/user-attachments/assets/ea7455d7-9f4b-47b3-a32d-fdbe435a17e9" />
+
+![Hardware Report|690x366]()<img width="2880" height="1531" alt="image" src="https://github.com/user-attachments/assets/5bd95967-1e6e-49c6-a941-02f5794ec889" />
+
 [/grid]
 
 Also tested the analysis starting from a completely unconfigured vehicle.
 Analysis result of a default log.
 
 [grid]
-![default1|690x370](upload://y5y7n3iLFl9PgKIhgVW8yZ48xel.jpeg)
-![default2|690x368](upload://jRo3kkW7aHfVsx2Pr9Qwy4kJIoI.jpeg)
-![default3|690x368](upload://pqceS3GKICt1ktJX3t7teGK3tDZ.jpeg)
+![default2|690x368]()<img width="1437" height="767" alt="Screenshot 2026-08-24 at 11 32 08 PM" src="https://github.com/user-attachments/assets/65130648-4d9b-42d4-83f8-c93590d72a33" />
+
+![default3|690x368]()<img width="1436" height="766" alt="Screenshot 2026-08-24 at 11 32 35 PM" src="https://github.com/user-attachments/assets/30c23c38-c8ad-4df6-8dc6-9ab83207d813" />
 [/grid]
 
 
@@ -55,10 +73,12 @@ Both spreads meet the 10°C minimum required for the calibration but are below t
 
 The analysis detected these conditions and reported them with the actual values from the log.
 
-![IMU temperature calibration graph|690x261](upload://s9AO6QOhK7acHSc5QAIlVsXTw0p.jpeg)
+![IMU temperature calibration graph|690x261]()<img width="1277" height="485" alt="Screenshot 2026-08-24 at 8 19 51 PM" src="https://github.com/user-attachments/assets/1232246c-07e9-4f9d-ba0e-b0cf6feeda88" />
 
 
-![Analysis result for the IMU Temp flight|690x367](upload://3W8SC7PBUww3tRKBv82chwaCFRS.jpeg)
+
+![Analysis result for the IMU Temp flight|690x367]()<img width="2850" height="1520" alt="image" src="https://github.com/user-attachments/assets/f5128638-0fa7-415c-a871-c82dcbe0aaa2" />
+
 
 ## Structured results and frontend
 
@@ -84,7 +104,8 @@ The AMC frontend can browse the results by subsystem. Selecting a subsystem show
 
 A separate tuning graph reads `tuning_report.csv` and displays parameter changes trend across configuration steps.
 
-![tuning_report_graph|690x366](upload://5BY48pKNYZM8Re4cUpDJI23Abk4.jpeg)
+![tuning_report_graph|690x366]()<img width="1810" height="1466" alt="image" src="https://github.com/user-attachments/assets/7b5101fd-a1f6-4037-9e15-ec9f73dfd07a" />
+
 
 
 
@@ -104,7 +125,8 @@ The deterministic analysis remains responsible for detecting and measuring condi
 
 The LLM feature is not yet available in the current AMC release. It is being developed separately from the core analysis modules. Here is a snippet:
 
-![LLM_Snippet|617x500](upload://xw3uLP6LD6KY2DaHtBPK44vt2zb.jpeg)
+![LLM_Snippet|617x500]()<img width="2048" height="1129" alt="image" src="https://github.com/user-attachments/assets/d5e50efb-2cec-4480-855a-bd9c388be28b" />
+
 
 
 ## What remains
@@ -130,7 +152,8 @@ Its configuration, calibration history, tuning parameters and tuning results are
 
 [AMC_Drone_Mark5](https://github.com/OmkarSarkar204/AMC_Drone_Mark5)
 
-![image|666x500](upload://caopjyVRWOgKQoYg9XFSrmoq3sv.jpeg)
+![image|666x500]()<img width="1280" height="960" alt="image" src="https://github.com/user-attachments/assets/d92bc322-bc2e-489c-881f-963360ed459f" />
+
 
 
 ## Closing
